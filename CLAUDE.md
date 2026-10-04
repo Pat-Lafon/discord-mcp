@@ -17,10 +17,8 @@ module and function docstrings. Read them before touching a selector.
 
 ## Reliability
 
-One browser is reused across MCP tool calls (`_execute_with_persistent_client`), rebuilt only when its
-page closes or an attempt fails; a Playwright or `TransientLoginError` failure is retried once, and an
-async lock serializes tool calls against the shared state. Cookies persist at
-`~/.discord_mcp_cookies.json`.
+Browser reuse, retry and locking: `_execute_with_persistent_client` in `src/discord_mcp/server.py`;
+keep tool calls serialized through it.
 
 ## Login (cookie-only, always)
 

@@ -41,7 +41,11 @@ async def _execute_with_persistent_client[T](
     discord_ctx: DiscordContext,
     operation: Callable[[ClientState], tp.Awaitable[tuple[ClientState, T]]],
 ) -> T:
-    """Execute Discord operation with a persistent client, retrying once on Playwright or transient-login errors."""
+    """Execute Discord operation with the one persistent client, serialized by `client_lock`.
+
+    The browser is reused across tool calls and rebuilt only when its page has closed or an attempt
+    fails; a reused client is re-probed for login. A Playwright or `TransientLoginError` failure is
+    retried once."""
     async with discord_ctx.client_lock:
         state = discord_ctx.client_state
         if state is not None:
