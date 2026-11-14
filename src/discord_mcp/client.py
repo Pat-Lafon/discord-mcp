@@ -693,18 +693,23 @@ async def get_channel_messages(
     # and each chunk prepends content that pushes the viewport back down, so the
     # scroller is jumped to 0 each pass. A keyboard PageUp moves one viewport
     # within already-rendered rows and loads nothing (measured 2026-07-30).
+    # The jump alone stops loading once Discord trims its rendered window
+    # (~120 rows back to 60); a wheel event over the feed keeps it loading, so
+    # every pass also wheels (measured 2026-11-14 on a 130+ row thread).
     #
     # The gesture reports which case it found, so a feed whose scroller this no
-    # longer finds is told apart from one it simply cannot move.
+    # longer finds is told apart from one it simply cannot move, and returns the
+    # scroller's on-screen center for the wheel to land on.
     scroll_to_top = """
         () => {
           const list = document.querySelector('[data-list-id="chat-messages"]');
-          if (!list) return "no-list";
+          if (!list) return {status: "no-list"};
           let s = list;
           while (s && s.scrollHeight <= s.clientHeight + 1) s = s.parentElement;
-          if (!s) return "not-scrollable";
+          if (!s) return {status: "not-scrollable"};
           s.scrollTo(0, 0);
-          return "scrolled";
+          const r = s.getBoundingClientRect();
+          return {status: "scrolled", x: r.left + r.width / 2, y: r.top + r.height / 2};
         }
     """
 
@@ -758,16 +763,18 @@ async def get_channel_messages(
             break
         stalled_passes = 0 if len(seen) > known_before_pass else stalled_passes + 1
         scrolled = await page.evaluate(scroll_to_top)
-        if scrolled == "no-list":
+        if scrolled["status"] == "no-list":
             raise RuntimeError(
                 f"channel {channel_id}: message list vanished mid-page; paging"
                 " is broken (failed load or Discord DOM change)"
             )
-        if scrolled == "not-scrollable":
+        if scrolled["status"] == "not-scrollable":
             # Every row the feed has fits one viewport, so there is no older
             # history to load and the read is whole, not merely stalled.
             stop = StopReason.FEED_EXHAUSTED
             break
+        await page.mouse.move(scrolled["x"], scrolled["y"])
+        await page.mouse.wheel(0, -3000)
         await page.wait_for_timeout(1000)
 
     # The pass that reaches the window's edge overshoots it, so the rows it
@@ -794,9 +801,12 @@ async def get_channel_messages(
 # A row's label reads "{name} ({type})" with any state appended after it, comma
 # separated — "the-furious-five (text channel), Private Channel (locked)",
 # "Philbertia-Voice (voice channel), unread" (measured 2026-08-15 over 27 rows).
-# So a name is everything before the first " (", and membership in the group is
-# what makes a row a thread: a label suffix would stop matching the moment the
-# thread had unread messages, which is the only time its rows are worth reading.
+# A thread row instead leads with its unread state: "unread, Dem kids doe?
+# (thread)" beside "Offline Resolutions (thread)" (measured 2026-11-14).
+# So a name is everything before the first " (", less a thread's leading
+# "unread, ", and membership in the group is what makes a row a thread: a label
+# suffix would stop matching the moment the thread had unread messages, which is
+# the only time its rows are worth reading.
 _THREAD_SCRAPE_JS = r"""
     (channelId) => {
         const parent = document.querySelector(
@@ -809,7 +819,8 @@ _THREAD_SCRAPE_JS = r"""
         for (const el of grp.querySelectorAll('[data-list-item-id^="channels___"]')) {
             out.push({
                 id: el.getAttribute('data-list-item-id').replace('channels___', ''),
-                name: (el.getAttribute('aria-label') || '').split(' (')[0].trim(),
+                name: (el.getAttribute('aria-label') || '').split(' (')[0]
+                    .replace(/^unread, /, '').trim(),
             });
         }
         return out;
