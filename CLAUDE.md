@@ -50,6 +50,6 @@ tool by driving the client path directly against live Discord.
 ## Configuration
 
 The cookie file is the whole configuration surface, and a missing one is `_login`'s error to give at
-the point of use, with the reseed command in it. `../discord-mcp-launch` — the `.mcp.json` `command`,
-registered by absolute path — resolves the submodule beside itself and execs the server, setting no
+the point of use, with the reseed command in it. `../discord-mcp-launch` — the MCP server command —
+resolves the submodule beside itself and execs the server, setting no
 environment and reading no secret.
