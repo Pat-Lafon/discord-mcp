@@ -7,8 +7,7 @@ carry their own reasons in place — why `main` imports `server` inside the func
 `discord_mcp` logger sets `propagate = False`.
 
 The daily review captures that logger's stderr stream as its trace file, the only record of per-feed
-counts and paging timings. stdout is reserved — the MCP stdio channel here, the transcript channel in
-`../bin/discord_messages.py`.
+counts and paging timings.
 
 Paging and its three stop reasons, snowflake dating, why an empty extraction is a failure rather than
 an answer, the voice-channel chat toggle, and row extraction — how a row's author, validity, and the
@@ -22,24 +21,17 @@ keep tool calls serialized through it.
 
 ## Login (cookie-only, always)
 
-`README.md` carries the operator-facing story — cookie-only, no credential path, `discord-mcp-reseed`
-as the one sign-in step. The invariants an edit must not break:
+`README.md` carries the operator-facing story. Keep these invariants; the symbols in
+`src/discord_mcp/client.py` explain them:
 
-- **A stall is never `False`.** `_probe_login_state` returns only on a positive signal — a rendered
-  guild nav is `True`, an auth url is `False` — and raises `TransientLoginError` on a stall, which
-  `_login` re-probes once with a longer wait before letting it reach the caller's retry. So a timeout
-  cannot be read as signed out.
-- **Nothing catches `CookieExpiredError`.** It is structural, not retryable; the traceback escapes
-  `../bin/discord_messages.py` for exit 1, and the daily review's `_last_error` lifts its final line,
-  remedy included, into the report's `Discord prefetch failed:` line. That wording is what a reader of
-  the morning report gets.
-- **`reseed_cookie` waits on stdin, not a selector**, which is what keeps Discord's login markup out of
-  this repo: device verification, 2FA and CAPTCHA are the human's to clear, and the form they clear
-  them on is free to change. It is also the cookie file's only writer, saving only once
-  `_probe_login_state` confirms. Its `goto` carries a 120s bound — a cold headed window is several
-  times slower to `/login` than a headless one.
-- `headless` is a `ClientState` field, left at its `True` default outside `reseed_cookie`'s caller.
-  To watch a selector fail against live Discord, pass `ClientState(headless=False)`.
+- **A stalled login probe raises `TransientLoginError`** (`_probe_login_state`, `_login`), so a timeout
+  stays distinct from signed out.
+- **Let `CookieExpiredError` propagate.** Its traceback escapes `../bin/discord_messages.py` for exit 1,
+  and the daily review's `_last_error` lifts the final line, remedy included, into the report's
+  `Discord prefetch failed:` line.
+- **`reseed_cookie` waits on stdin, which keeps Discord's login markup out of this repo.** It is the
+  cookie file's only writer.
+- **To watch a selector fail against live Discord, pass `ClientState(headless=False)`.**
 
 ## Development workflow
 
@@ -49,7 +41,6 @@ tool by driving the client path directly against live Discord.
 
 ## Configuration
 
-The cookie file is the whole configuration surface, and a missing one is `_login`'s error to give at
-the point of use, with the reseed command in it. `../discord-mcp-launch` — the MCP server command —
-resolves the submodule beside itself and execs the server, setting no
-environment and reading no secret.
+The cookie file is the server's whole configuration, and `_login` reports a missing one with the
+reseed command. `../discord-mcp-launch`, the MCP server command, sets `PLAYWRIGHT_BROWSERS_PATH`
+(`../CLAUDE.md` has why) and execs the server from the submodule beside it.
